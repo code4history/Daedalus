@@ -222,6 +222,20 @@ describe('Delaunay triangulation and the piecewise-affine warp', () => {
     expect(delaunayTriangles([[0, 0], [10, 0], [10, 10], [0, 10], [4, 4]]).length).toBeGreaterThanOrEqual(3);
   });
 
+  it('returns indices into the input even when a point repeats an earlier one', () => {
+    // index 2 repeats index 0; every returned index must point at a real input point,
+    // and no triangle may use the same input point twice
+    const points = [[0, 0], [10, 0], [0, 0], [10, 10], [0, 10], [5, 5]];
+    const triangles = delaunayTriangles(points);
+    expect(triangles).toHaveLength(4);
+    for (const triangle of triangles) {
+      expect(new Set(triangle).size).toBe(3);
+      expect(triangle).not.toContain(2);
+      for (const index of triangle) expect(index).toBeLessThan(points.length);
+      expect(triangle).toContain(5);
+    }
+  });
+
   it('maps every vertex exactly from[i] → to[i]', () => {
     const from = [...square];
     const to = [

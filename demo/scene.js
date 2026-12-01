@@ -646,6 +646,9 @@ export function createScene({
 
   syncCenterFromLonLat();
   rebuildWorldPolylines();
+  // the scene is usable right after creation, before any setGcps / setFrame / update
+  rebuildPixelPolylines();
+  rebuildWarp();
 
   if (sourceCanvas) {
     sourceCanvas.addEventListener('pointerdown', onSourcePointerDown);

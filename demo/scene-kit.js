@@ -234,16 +234,16 @@ function circumcircleContains(a, b, c, p) {
 export function delaunayTriangles(points) {
   const n = points.length;
   if (n < 3) return [];
-  // drop coincident points from the working set, keep index mapping
+  // drop coincident points from the working set; uniqueToSource[j] is the index in `points`
+  // of the first point that became unique[j] (a later duplicate shares that vertex)
   const unique = [];
-  const indexMap = [];
+  const uniqueToSource = [];
   for (let i = 0; i < n; i++) {
-    let j = unique.findIndex((point) => point[0] === points[i][0] && point[1] === points[i][1]);
+    const j = unique.findIndex((point) => point[0] === points[i][0] && point[1] === points[i][1]);
     if (j < 0) {
-      j = unique.length;
       unique.push(points[i]);
+      uniqueToSource.push(i);
     }
-    indexMap.push(j);
   }
   if (unique.length < 3) return [];
 
@@ -306,7 +306,7 @@ export function delaunayTriangles(points) {
   const result = [];
   for (const [ia, ib, ic] of triangles) {
     if (ia >= superStart || ib >= superStart || ic >= superStart) continue;
-    result.push([indexMap[ia], indexMap[ib], indexMap[ic]]);
+    result.push([uniqueToSource[ia], uniqueToSource[ib], uniqueToSource[ic]]);
   }
   return result;
 }
