@@ -13,13 +13,19 @@
 
 ## Demo
 
-The demo is published on GitHub Pages: <https://code4history.dev/Daedalus/> (the fitting page is [`demo/worldfile-fit.html`](https://code4history.dev/Daedalus/demo/worldfile-fit.html)). `pnpm run dev` opens the same pages locally. Preset buttons load GCP sets that produce clearly different results:
+The demo is published on GitHub Pages: <https://code4history.dev/Daedalus/> (the fitting page is [`demo/worldfile-fit.html`](https://code4history.dev/Daedalus/demo/worldfile-fit.html)). `pnpm run dev` opens the same pages locally.
 
-- **Model**: a map with rotation and scale only is fitted as a similarity; the same points with a horizontal shear switch to affine, with F far above its critical value.
-- **Point count**: 2 GCPs give only a `preview` answer; 3 GCPs are `adoptable` but affine is not evaluated; with 5 GCPs affine is evaluated and the F bars appear.
-- **Layout**: only the nearly collinear set warns `nearCollinearSource` and skips affine.
-- **A wrong point**: moving one GCP by about 75 m keeps the quality gate at `adoptable`; only its long residual arrow and the RMS reveal it. The quality gate is decided by the number of points and does not look at the size of the errors, so the demo says so next to it.
-- **Dragging a point**: once you move a point by hand, the preset button is released and the expectation line says the input is no longer a preset.
+The main tab is 「重ね合わせ」 (overlay). You move a crop frame (250 × 187.5 km by default) in panel ① and place GCPs on the cropped map in panel ②. As long as the GCPs are not moved, the red lines lie exactly on the grey coastline in ① and the six values match the truth, with the differences shown as green zeros. Adding shear switches the adopted model from similarity to affine. Dragging a GCP with 「地図ごと歪ませる」 (warp the whole map) bends the picture and its grid in ②, pulls the red lines off the grey ones in ①, and shows up in the RMS and in the differences of the six values. 「点だけ動かす」 (move the point only) is a misplaced GCP: the picture stays, and that point's arrow becomes the longest.
+
+The second tab 「残差と F 検定」 shows the residual table, the residual arrows and the F test in a larger view.
+
+## Pixel orientation
+
+Pass `pixel` to `fitWorldFile` with v pointing up. If your image pixels have y down (origin at the top left), negate v on the way in.
+
+- To express the result as a world file for y-down pixels, flip the signs of B (`xSkew`) and E (`yScale`). C (`xOrigin`) and F (`yOrigin`) stay as they are.
+- If you forget the flip, a 3- or 4-point fit still reports `adoptable` while the similarity answer is far off.
+- C and F correspond to the top-left corner of the image (the world-file convention puts them at the centre of the top-left pixel).
 
 ## Installation
 
