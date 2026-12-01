@@ -20,7 +20,12 @@ import { frameToAffine, applyAffine, affineToWorldFile, worldFileFlipY } from '.
 function run(contrastKey: string, optionKey: string): FitResult {
   const preset = findPreset(contrastKey, optionKey);
   if (preset === undefined) throw new Error(`preset ${contrastKey}:${optionKey} is missing`);
-  return fitWorldFile(preset.gcps as readonly GcpPair[], FIT_OPTIONS as never);
+  // pixels are image pixels (y down); the fit takes them with y up, like the page does
+  const gcps = preset.gcps.map((pair) => ({
+    pixel: [pair.pixel[0], -pair.pixel[1]] as const,
+    geo: pair.geo,
+  }));
+  return fitWorldFile(gcps as readonly GcpPair[], FIT_OPTIONS as never);
 }
 
 function codes(result: FitResult): string[] {
@@ -57,8 +62,9 @@ function overlayRun(key: string): { result: FitResult; truth: ReturnType<typeof 
   const preset = OVERLAY_PRESETS.find((candidate) => candidate.key === key);
   if (preset === undefined) throw new Error(`overlay preset ${key} is missing`);
   const affine = overlayTruth(preset.shearDeg);
+  const offsets = preset.mode === 'points' ? preset.placeOffsets : preset.warpOffsets;
   const gcps: GcpPair[] = preset.points.map((point, index) => {
-    const offset = (preset.offsets as Record<number, readonly [number, number]>)[index] ?? [0, 0];
+    const offset = (offsets as Record<number, readonly [number, number]>)[index] ?? [0, 0];
     const p0 = [point[0], point[1]];
     const p = [point[0] + offset[0], point[1] + offset[1]];
     const geo = applyAffine(affine, p0 as unknown as [number, number]);
@@ -195,7 +201,12 @@ describe('tab 2 presets: outputs split as each name promises', () => {
       expect(wrong.debug!.fStatistic!).toBeGreaterThan(wrong.debug!.criticalF!);
     }
     const preset = findPreset('outlier', 'oneWrong')!;
-    const r = residuals(wrong.worldFile!, preset.gcps as readonly GcpPair[]);
+    // the fit takes pixels with y up; preset pixels are image pixels (y down)
+    const gcps = preset.gcps.map((pair) => ({
+      pixel: [pair.pixel[0], -pair.pixel[1]],
+      geo: pair.geo,
+    }));
+    const r = residuals(wrong.worldFile!, gcps as readonly GcpPair[]);
     expect(r.indexOf(Math.max(...r))).toBe(2);
     // the gate is decided by the number of points, not by the size of errors
     expect(wrong.qualityGate).toBe('adoptable');

@@ -5,18 +5,17 @@
  * typo here shows up as a test that no longer splits the way the preset name promises.
  *
  * Coordinates: the CRS side is a planar metric system near Kyoto Station (JGD2011 /
- * Japan Plane Rectangular CS VI, metres). The pixel side has its v axis pointing UP
- * (origin at the bottom-left). The "true" map is a similarity: 2.5 m/px, rotated 4°,
- * origin (-22000, -112000). A small fixed error (0.1–0.5 m) is added to every CRS
- * point, as real GCPs always have some; with zero error the affine F test would never
- * be reached for a similarity map.
+ * Japan Plane Rectangular CS VI, metres). The pixel side is image pixels with y down
+ * and the origin at the top left, the same convention as tab 1 and the world file. A
+ * small fixed error (0.1–0.5 m) is added to every CRS point, as real GCPs always have
+ * some; with zero error the affine F test would never be reached for a similarity map.
  */
 
 export const GEO_BASIS = Object.freeze({ kind: 'planar_xy', axisOrder: 'xy', unit: 'm' });
 
 export const FIT_OPTIONS = Object.freeze({ geoBasis: GEO_BASIS, debug: true });
 
-/** Five well spread pixel positions (v up). */
+/** Five well spread pixel positions (y down, origin at the top left). */
 const PIXELS = [
   [120, 80],
   [900, 140],
@@ -38,13 +37,16 @@ const METRES_PER_PIXEL = 2.5;
 const ROTATION_DEG = 4;
 const ORIGIN = [-22000, -112000];
 
-/** The true map: similarity (rotation + uniform scale + translation). */
+/**
+ * The true map: similarity (rotation + uniform scale + translation). The pixel v axis
+ * points down (image pixels), so the map is north up when v is negated on the way in.
+ */
 function truth([u, v]) {
   const theta = (ROTATION_DEG * Math.PI) / 180;
   const s = METRES_PER_PIXEL;
   return [
-    ORIGIN[0] + s * (Math.cos(theta) * u - Math.sin(theta) * v),
-    ORIGIN[1] + s * (Math.sin(theta) * u + Math.cos(theta) * v),
+    ORIGIN[0] + s * (Math.cos(theta) * u + Math.sin(theta) * v),
+    ORIGIN[1] + s * (Math.sin(theta) * u - Math.cos(theta) * v),
   ];
 }
 

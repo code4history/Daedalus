@@ -11,10 +11,10 @@
     154,
     46
   ],
-  "clipMethod": "Sutherland-Hodgman per ring against the bbox",
+  "clipMethod": "Sutherland-Hodgman per ring against the bbox, then every edge whose ends both lie on the same bbox side is cut out, so no seam line stays on the boundary",
   "thinning": "Douglas-Peucker tolerance 0.002 deg, coordinates rounded to 5 decimals",
   "generatedBy": "scripts/build-demo-coastline.mjs",
   "output": "demo/data/japan-land.geojson",
-  "bytes": 265103,
-  "rings": 515
+  "bytes": 263507,
+  "lines": 521
 }

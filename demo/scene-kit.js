@@ -167,7 +167,12 @@ export function hitFrameHandle(frame, point, tolerance) {
   return pointInFrame(frame, point) ? 'move' : null;
 }
 
-/** New frame while dragging `handle` from `fromPoint` to `toPoint` (world units). */
+/**
+ * New frame while dragging `handle` from `fromPoint` to `toPoint` (world units).
+ * Corner handles scale the frame uniformly about the opposite corner, so the aspect
+ * ratio never changes. The scale follows the drag projected on the corner's diagonal
+ * and is clamped positive: the drag stops before the frame can flip over.
+ */
 export function dragFrame(frame, handle, fromPoint, toPoint) {
   const dx = toPoint[0] - fromPoint[0];
   const dy = toPoint[1] - fromPoint[1];
@@ -188,22 +193,19 @@ export function dragFrame(frame, handle, fromPoint, toPoint) {
     frame.cx + basisApply(G, anchorLocal)[0],
     frame.cy + basisApply(G, anchorLocal)[1],
   ];
-  const movedLocal = basisInvert(G, [
-    toPoint[0] - anchorWorld[0],
-    toPoint[1] - anchorWorld[1],
-  ]);
-  if (movedLocal === null) return frame;
-  const halfWidth = movedLocal[0] / 2;
-  const halfHeight = movedLocal[1] / 2;
-  const width = Math.max(1e-6, 2 * Math.abs(halfWidth));
-  const height = Math.max(1e-6, 2 * Math.abs(halfHeight));
-  const centerOffset = basisApply(G, [halfWidth, halfHeight]);
+  const startVec = [fromPoint[0] - anchorWorld[0], fromPoint[1] - anchorWorld[1]];
+  const startLenSq = startVec[0] ** 2 + startVec[1] ** 2;
+  if (!(startLenSq > 0)) return frame;
+  const endVec = [toPoint[0] - anchorWorld[0], toPoint[1] - anchorWorld[1]];
+  let scale = (endVec[0] * startVec[0] + endVec[1] * startVec[1]) / startLenSq;
+  // positive and bounded: never invert the frame, never run away
+  scale = Math.min(Math.max(scale, 1e-6), 1e6);
   return {
     ...frame,
-    width,
-    height,
-    cx: anchorWorld[0] + centerOffset[0],
-    cy: anchorWorld[1] + centerOffset[1],
+    width: frame.width * scale,
+    height: frame.height * scale,
+    cx: anchorWorld[0] + (frame.cx - anchorWorld[0]) * scale,
+    cy: anchorWorld[1] + (frame.cy - anchorWorld[1]) * scale,
   };
 }
 
@@ -376,13 +378,68 @@ export function makeWarp(fromPoints, toPoints) {
     return best === null ? [point[0], point[1]] : applyAffine(best.affine, point);
   }
 
+  /** The point that `map` sends to `point` (the warp read backwards). */
+  function unmap(point) {
+    if (pieces.length === 0) return [point[0], point[1]];
+    let best = null;
+    let bestScore = -Infinity;
+    for (const piece of pieces) {
+      const [ia, ib, ic] = piece.tri;
+      const weights = barycentric(point, toPoints[ia], toPoints[ib], toPoints[ic]);
+      if (weights === null) continue;
+      const score = Math.min(weights[0], weights[1], weights[2]);
+      if (score > bestScore) {
+        bestScore = score;
+        best = piece;
+        if (score >= 0) break;
+      }
+    }
+    const inverse = best === null ? null : invertAffine(best.affine);
+    return inverse === null ? [point[0], point[1]] : applyAffine(inverse, point);
+  }
+
   return {
     triangles,
     map,
+    unmap,
     mapPolyline: (line) => line.map(map),
     mapPolylines: (lines) => lines.map((line) => line.map(map)),
     isIdentity: fromPoints.every((point, i) => point[0] === toPoints[i][0] && point[1] === toPoints[i][1]),
   };
+}
+
+function signedArea(a, b, c) {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+/**
+ * Where warp vertex `index` may go on its way to `target`: the farthest point on the
+ * segment from its current place that keeps every triangle around it at
+ * `minAreaRatio` of its original area or more. A drag limited this way stops just
+ * before a triangle would fold over, so the warped picture never turns inside out.
+ */
+export function limitWarpTarget(fromPoints, toPoints, triangles, index, target, minAreaRatio = 0.15) {
+  const around = triangles.filter((triangle) => triangle.includes(index));
+  const fits = (candidate) =>
+    around.every(([ia, ib, ic]) => {
+      const original = signedArea(fromPoints[ia], fromPoints[ib], fromPoints[ic]);
+      if (original === 0) return true;
+      const at = (i) => (i === index ? candidate : toPoints[i]);
+      return signedArea(at(ia), at(ib), at(ic)) / original >= minAreaRatio;
+    });
+  if (fits(target)) return [target[0], target[1]];
+  const start = toPoints[index];
+  if (!fits(start)) return [start[0], start[1]];
+  // each area is linear in the vertex, so the allowed region is convex: bisect the segment
+  let lo = 0;
+  let hi = 1;
+  for (let step = 0; step < 32; step++) {
+    const mid = (lo + hi) / 2;
+    const candidate = [start[0] + (target[0] - start[0]) * mid, start[1] + (target[1] - start[1]) * mid];
+    if (fits(candidate)) lo = mid;
+    else hi = mid;
+  }
+  return [start[0] + (target[0] - start[0]) * lo, start[1] + (target[1] - start[1]) * lo];
 }
 
 // ---------------------------------------------------------------------------
@@ -480,29 +537,83 @@ export function clipPolylinesToBounds(polylines, bounds) {
 // view (world or pixel → screen)
 // ---------------------------------------------------------------------------
 
-/** Uniform-scale view of `bounds` fitted into `width × height` screen pixels.
+/** Scale limits for wheel zoom, in data units per screen pixel. */
+const VIEW_SCALE_MIN = 1e-12;
+const VIEW_SCALE_MAX = 1e12;
+
+/**
+ * Uniform-scale view of `bounds` fitted into `width × height` screen pixels.
  * `flipY` (default true) is for data with y up (world); pass false for y-down data
- * (image pixels), so screen y follows data y. */
+ * (image pixels), so screen y follows data y.
+ *
+ * The view is mutable: `pan` moves it, `zoomAt` zooms around a screen point,
+ * `resize` follows the canvas and `fitBounds` frames new bounds. All keep the
+ * same toScreen / fromScreen mapping, so drag handlers can reuse one object.
+ */
 export function createView(bounds, width, height, padding = 12, options = {}) {
   const flipY = options.flipY !== false;
-  const spanX = Math.max(bounds.maxX - bounds.minX, 1e-9);
-  const spanY = Math.max(bounds.maxY - bounds.minY, 1e-9);
-  const innerW = Math.max(1, width - 2 * padding);
-  const innerH = Math.max(1, height - 2 * padding);
-  const scale = Math.min(innerW / spanX, innerH / spanY);
-  const offsetX = padding + (innerW - scale * spanX) / 2;
-  const offsetY = padding + (innerH - scale * spanY) / 2;
-  const toDataY = (sy) => (flipY
-    ? bounds.minY + (height - offsetY - sy) / scale
-    : bounds.minY + (sy - offsetY) / scale);
-  return {
-    scale,
+  const sign = flipY ? 1 : -1;
+  let viewWidth = width;
+  let viewHeight = height;
+  let scale = 1;
+  let cx = 0;
+  let cy = 0;
+
+  function fitBounds(next, pad = padding) {
+    const spanX = Math.max(next.maxX - next.minX, 1e-9);
+    const spanY = Math.max(next.maxY - next.minY, 1e-9);
+    const innerW = Math.max(1, viewWidth - 2 * pad);
+    const innerH = Math.max(1, viewHeight - 2 * pad);
+    scale = Math.min(innerW / spanX, innerH / spanY);
+    cx = (next.minX + next.maxX) / 2;
+    cy = (next.minY + next.maxY) / 2;
+  }
+
+  fitBounds(bounds);
+
+  const view = {
+    get scale() {
+      return scale;
+    },
+    get width() {
+      return viewWidth;
+    },
+    get height() {
+      return viewHeight;
+    },
+    get center() {
+      return [cx, cy];
+    },
+    get flipY() {
+      return flipY;
+    },
     toScreen: ([x, y]) => [
-      offsetX + (x - bounds.minX) * scale,
-      flipY ? height - offsetY - (y - bounds.minY) * scale : offsetY + (y - bounds.minY) * scale,
+      viewWidth / 2 + (x - cx) * scale,
+      viewHeight / 2 - sign * (y - cy) * scale,
     ],
-    fromScreen: ([sx, sy]) => [bounds.minX + (sx - offsetX) / scale, toDataY(sy)],
+    fromScreen: ([sx, sy]) => [
+      cx + (sx - viewWidth / 2) / scale,
+      cy - sign * (sy - viewHeight / 2) / scale,
+    ],
+    /** Moves the drawing by (dx, dy) screen pixels (drag-the-background pan). */
+    pan(dxScreen, dyScreen) {
+      cx -= dxScreen / scale;
+      cy += sign * (dyScreen / scale);
+    },
+    /** Zooms by `factor` keeping the data point under the screen point fixed. */
+    zoomAt(screenPoint, factor) {
+      const [dx, dy] = view.fromScreen(screenPoint);
+      scale = Math.min(Math.max(scale * factor, VIEW_SCALE_MIN), VIEW_SCALE_MAX);
+      cx = dx - (screenPoint[0] - viewWidth / 2) / scale;
+      cy = dy + sign * ((screenPoint[1] - viewHeight / 2) / scale);
+    },
+    resize(nextWidth, nextHeight) {
+      viewWidth = nextWidth;
+      viewHeight = nextHeight;
+    },
+    fitBounds,
   };
+  return view;
 }
 
 export function boundsOfPoints(points) {
@@ -536,6 +647,26 @@ export function hitPointIndex(points, point, radius) {
 // ---------------------------------------------------------------------------
 // drawing
 // ---------------------------------------------------------------------------
+
+/**
+ * Sizes a canvas to its CSS box and its devicePixelRatio, so drawing can stay in
+ * CSS pixels. Returns the 2D context (or null where there is none) and the CSS
+ * size. Safe to call on every redraw.
+ */
+export function prepareCanvas(canvas, dpr = globalThis.devicePixelRatio ?? 1) {
+  if (!canvas) return { ctx: null, width: 0, height: 0 };
+  const rect = canvas.getBoundingClientRect?.() ?? { width: 0, height: 0 };
+  const width = Math.max(0, rect.width || canvas.width || 0);
+  const height = Math.max(0, rect.height || canvas.height || 0);
+  const ratio = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const backingWidth = Math.round(width * ratio);
+  const backingHeight = Math.round(height * ratio);
+  if (canvas.width !== backingWidth) canvas.width = backingWidth;
+  if (canvas.height !== backingHeight) canvas.height = backingHeight;
+  const ctx = canvas.getContext?.('2d') ?? null;
+  if (ctx) ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  return { ctx, width, height };
+}
 
 export function drawPolylines(ctx, polylines, view, style = {}) {
   if (!ctx || polylines.length === 0) return;
@@ -618,6 +749,21 @@ export function drawMarkers(ctx, points, view, style = {}) {
   ctx.restore();
 }
 
+/** Place names: `labels` are `{ point, text }` in the view's data space. */
+export function drawLabels(ctx, labels, view, style = {}) {
+  if (!ctx || labels.length === 0) return;
+  ctx.save();
+  ctx.fillStyle = style.fillStyle ?? '#7d8b99';
+  ctx.font = style.font ?? '11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const label of labels) {
+    const [x, y] = view.toScreen(label.point);
+    ctx.fillText(label.text, x, y);
+  }
+  ctx.restore();
+}
+
 export function drawArrow(ctx, fromScreen, toScreen, style = {}) {
   if (!ctx) return;
   const [fx, fy] = fromScreen;
@@ -641,4 +787,25 @@ export function drawArrow(ctx, fromScreen, toScreen, style = {}) {
   ctx.closePath();
   ctx.fill();
   ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// residual arrows
+// ---------------------------------------------------------------------------
+
+/** Residuals shorter than this (metres) are floating-point noise: no arrows are drawn. */
+export const RESIDUAL_NOISE_METRES = 1e-6;
+
+/** The longest residual arrow is drawn about this long (board px). */
+export const ARROW_TARGET_PX = 40;
+
+/**
+ * How much to magnify residual arrows so the longest is about ARROW_TARGET_PX on a
+ * board with `boardPxPerMetre` screen pixels per metre. Returns 0 when every residual
+ * is noise (draw no arrows); never shrinks (min 1).
+ */
+export function arrowMagnification(maxResidualMetres, boardPxPerMetre) {
+  if (!(maxResidualMetres >= RESIDUAL_NOISE_METRES) || !(boardPxPerMetre > 0)) return 0;
+  const k = ARROW_TARGET_PX / (maxResidualMetres * boardPxPerMetre);
+  return k < 1 ? 1 : Math.round(k);
 }

@@ -1,19 +1,14 @@
 /**
  * Number formatting for the demo panels.
  *
- * - scale / skew (A, B, D, E): 7 significant digits, or 6 decimals below 1
+ * - scale / skew (A, B, D, E): 7 significant digits, or 6 decimals below 1;
+ *   the digits are fixed (trailing zeros stay), so a column lines up
  * - origin (C, F): 2 decimals with thousands separators and a unit, never exponential
  * - RMS and residuals: 2 decimals at 1 m or more, 3 decimals below 1 m;
  *   exponential only below 1e-6
  */
 
 const UNIT_LABEL = 'm';
-
-function trimFixed(text) {
-  if (!text.includes('.')) return text === '-0' ? '0' : text;
-  const trimmed = text.replace(/0+$/, '').replace(/\.$/, '');
-  return trimmed === '-0' ? '0' : trimmed;
-}
 
 function groupThousands(text) {
   const negative = text.startsWith('-');
@@ -23,14 +18,15 @@ function groupThousands(text) {
   return `${negative ? '-' : ''}${grouped}${fracPart === undefined ? '' : `.${fracPart}`}`;
 }
 
-/** A / B / D / E（縮尺・skew）: 7 有効数字、1 未満は小数 6 桁。 */
+/** A / B / D / E（縮尺・skew）: 7 有効数字、1 未満は小数 6 桁。桁は固定。 */
 export function formatScale(value) {
   if (value === undefined || value === null) return '—';
   if (!Number.isFinite(value)) return String(value);
   const abs = Math.abs(value);
   if (abs !== 0 && abs < 1e-6) return value.toExponential(3);
-  if (abs < 1) return trimFixed(value.toFixed(6));
-  return trimFixed(Number(value.toPrecision(7)).toFixed(6));
+  if (abs < 1) return value.toFixed(6);
+  // toPrecision turns exponential from 1e7 up; such a value has no decimals left to show
+  return abs >= 1e7 ? value.toFixed(0) : value.toPrecision(7);
 }
 
 /** C / F（原点）: 小数 2 桁・桁区切り・単位付き。指数表記は使わない。 */
@@ -40,20 +36,27 @@ export function formatOrigin(value) {
   return `${groupThousands(value.toFixed(2))} ${UNIT_LABEL}`;
 }
 
-/** RMS・残差: 1 m 以上は小数 2 桁、1 m 未満は小数 3 桁、1e-6 未満のみ指数表記。 */
+/** 座標の値（軸の目盛り）: 小数 2 桁・桁区切り。単位は付けない。 */
+export function formatCoordinate(value) {
+  if (value === undefined || value === null) return '—';
+  if (!Number.isFinite(value)) return String(value);
+  return groupThousands(value.toFixed(2));
+}
+
+/** RMS・残差: 1 m 以上は小数 2 桁、1 m 未満は小数 3 桁、1e-6 未満のみ指数表記。桁は固定。 */
 export function formatMeasure(value) {
   if (value === undefined || value === null) return '—';
   if (!Number.isFinite(value)) return String(value);
   const abs = Math.abs(value);
   if (abs !== 0 && abs < 1e-6) return value.toExponential(2);
-  return trimFixed(abs >= 1 ? value.toFixed(2) : value.toFixed(3));
+  return abs >= 1 ? value.toFixed(2) : value.toFixed(3);
 }
 
 /** F 統計量の文（∞ と「未評価」を含む）。 */
 export function formatFStatistic(value) {
   if (value === undefined || value === null) return 'F は評価していない';
   if (value === Infinity) return 'F = ∞（affine で完全に当たる）';
-  return `F = ${trimFixed(value.toFixed(3))}`;
+  return `F = ${value.toFixed(3)}`;
 }
 
 /** 本当の警告（黄色バッジ）。 */

@@ -89,6 +89,45 @@ function thin(points, tolerance) {
   return out;
 }
 
+// --- artificial clip edges -------------------------------------------------
+
+/** Clip boundaries a point sits on (a corner sits on two). */
+function boundaryTags([x, y]) {
+  const tags = [];
+  if (x === BBOX.west) tags.push("w");
+  if (x === BBOX.east) tags.push("e");
+  if (y === BBOX.south) tags.push("s");
+  if (y === BBOX.north) tags.push("n");
+  return tags;
+}
+
+/**
+ * An edge whose both ends are on the same clip boundary is not coastline: it is a
+ * seam the polygon clip left behind. The ring is cut at those edges and the edges
+ * are dropped, so no artificial straight line survives on the boundary.
+ */
+function cutBoundarySeams(ring) {
+  const n = ring.length;
+  const cuts = [];
+  for (let i = 0; i < n; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    const ta = boundaryTags(a);
+    const tb = boundaryTags(b);
+    if (ta.some((tag) => tb.includes(tag))) cuts.push(i);
+  }
+  if (cuts.length === 0) return [ring];
+  const lines = [];
+  let start = cuts[cuts.length - 1] + 1;
+  for (const cut of cuts) {
+    const line = [];
+    for (let i = start; i <= cut; i++) line.push(ring[i % n]);
+    if (line.length >= 2) lines.push(line);
+    start = cut + 1;
+  }
+  return lines;
+}
+
 function perpendicularDistSq(p, a, b) {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
@@ -138,25 +177,26 @@ console.log(`clipped rings: ${clipped.length}`);
 
 let chosen = null;
 for (const tolerance of TOLERANCE_LADDER) {
-  const rings = clipped
-    .map((ring) => thin(ring, tolerance))
-    .filter((ring) => ring.length >= 4)
+  const lines = clipped
+    .flatMap(cutBoundarySeams)
+    .map((line) => thin(line, tolerance))
+    .filter((line) => line.length >= 2)
     .map(cleanRing)
-    .filter((ring) => ring.length >= 4);
+    .filter((line) => line.length >= 2);
   const collection = {
     type: "FeatureCollection",
     features: [
       {
         type: "Feature",
         properties: {},
-        geometry: { type: "MultiLineString", coordinates: rings },
+        geometry: { type: "MultiLineString", coordinates: lines },
       },
     ],
   };
   const text = JSON.stringify(collection);
-  console.log(`tolerance ${tolerance}: ${text.length} bytes, ${rings.length} rings`);
+  console.log(`tolerance ${tolerance}: ${text.length} bytes, ${lines.length} lines`);
   if (text.length <= MAX_BYTES) {
-    chosen = { tolerance, text, rings };
+    chosen = { tolerance, text, lines };
     break;
   }
 }
@@ -172,12 +212,13 @@ const provenance = {
   license: "public domain",
   retrieved,
   clipBboxLonLat: [BBOX.west, BBOX.south, BBOX.east, BBOX.north],
-  clipMethod: "Sutherland-Hodgman per ring against the bbox",
+  clipMethod:
+    "Sutherland-Hodgman per ring against the bbox, then every edge whose ends both lie on the same bbox side is cut out, so no seam line stays on the boundary",
   thinning: `Douglas-Peucker tolerance ${chosen.tolerance} deg, coordinates rounded to ${DECIMALS} decimals`,
   generatedBy: "scripts/build-demo-coastline.mjs",
   output: "demo/data/japan-land.geojson",
   bytes: chosen.text.length,
-  rings: chosen.rings.length,
+  lines: chosen.lines.length,
 };
 await writeFile(new URL("japan-land.geojson", `file://${outDir}`), chosen.text);
 await writeFile(

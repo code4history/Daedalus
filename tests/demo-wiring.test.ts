@@ -15,13 +15,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initDemo } from '../demo/main.js';
 import {
+  formatCoordinate,
   formatFStatistic,
   formatMeasure,
   formatOrigin,
   formatScale,
   splitWarnings,
 } from '../demo/format.js';
-import { arrowMagnification } from '../demo/tab-residual.js';
+import { arrowMagnification } from '../demo/scene-kit.js';
 import { CONTRASTS } from '../demo/presets.js';
 import { OVERLAY_PRESETS, BASE_GCPS } from '../demo/overlay-presets.js';
 import { version as packageVersion } from '../package.json';
@@ -221,7 +222,7 @@ describe('demo wiring', () => {
     void fit;
     expect(document.querySelectorAll('#worldfile-body tr')).toHaveLength(6);
     expect(document.querySelectorAll('#residual-body tr')).toHaveLength(5);
-    expect(text('residual-scale')).toMatch(/矢印 ×\d+/);
+    expect(text('residual-scale')).toMatch(/矢印＝推定のずれ ×\d+/);
   });
 
   it('shows the package version in the footer', async () => {
@@ -246,7 +247,7 @@ describe('demo wiring', () => {
     expect(fit).toHaveBeenCalledTimes(1);
     const after = demo.getState().residual.gcps[0].pixel;
     expect(after[0]).toBeGreaterThan(before[0]);
-    expect(after[1]).toBeLessThan(before[1]); // v axis points up on the board
+    expect(after[1]).toBeGreaterThan(before[1]); // v axis points down (image pixels)
   });
 
   it('dragging a tab 2 point clears the pressed preset, a click without moving keeps it', async () => {
@@ -317,15 +318,24 @@ describe('arrowMagnification', () => {
 
 describe('formatScale / formatOrigin / formatMeasure', () => {
   it('scales and skews: 7 significant digits or 6 decimals', () => {
-    expect(formatScale(62.5)).toBe('62.5');
-    expect(formatScale(-75)).toBe('-75');
+    expect(formatScale(62.5)).toBe('62.50000');
+    expect(formatScale(-75)).toBe('-75.00000');
+    expect(formatScale(386.82351234)).toBe('386.8235');
     expect(formatScale(0.17635834)).toBe('0.176358');
+    expect(formatScale(0.5)).toBe('0.500000');
+    expect(formatScale(0)).toBe('0.000000');
+    expect(formatScale(12345678.9)).toBe('12345679');
   });
 
   it('origins: 2 decimals, thousands separators, a unit, never exponential', () => {
     expect(formatOrigin(-121960)).toBe('-121,960.00 m');
     expect(formatOrigin(1234567.891)).toBe('1,234,567.89 m');
     expect(formatOrigin(-1.2196e5)).toBe('-121,960.00 m');
+  });
+
+  it('axis coordinates: 2 decimals and thousands separators, no unit', () => {
+    expect(formatCoordinate(-111985.084)).toBe('-111,985.08');
+    expect(formatCoordinate(982)).toBe('982.00');
   });
 
   it('measures: 2 decimals at 1 m or more, 3 below, exponential only below 1e-6', () => {

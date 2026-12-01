@@ -20,6 +20,7 @@ import {
   hitFrameHandle,
   hitPointIndex,
   invertAffine,
+  limitWarpTarget,
   makeWarp,
   pointInFrame,
   worldFileFlipY,
@@ -135,18 +136,40 @@ describe('crop frame dragging', () => {
     expect(moved.rotation).toBe(f.rotation);
   });
 
-  it('a corner drag resizes and leaves the opposite corner in place', () => {
+  it('a corner drag scales uniformly about the opposite corner and keeps the aspect ratio', () => {
     const f = frame();
     const cornersBefore = frameCorners(f);
-    const to = [cornersBefore[2][0] + 2000, cornersBefore[2][1] + 1500];
-    const resized = dragFrame(f, 'br', cornersBefore[2], to);
+    const anchor = cornersBefore[0]; // the opposite corner stays put
+    const br = cornersBefore[2];
+    // drag along the corner's diagonal: 1.1× the distance from the anchor
+    const to = [
+      anchor[0] + (br[0] - anchor[0]) * 1.1,
+      anchor[1] + (br[1] - anchor[1]) * 1.1,
+    ];
+    const resized = dragFrame(f, 'br', br, to);
     const cornersAfter = frameCorners(resized);
-    // opposite corner (tl) fixed
-    close(cornersAfter[0][0], cornersBefore[0][0], 6);
-    close(cornersAfter[0][1], cornersBefore[0][1], 6);
-    // dragged corner followed the pointer
+    close(cornersAfter[0][0], anchor[0], 6);
+    close(cornersAfter[0][1], anchor[1], 6);
     close(cornersAfter[2][0], to[0], 6);
     close(cornersAfter[2][1], to[1], 6);
+    close(resized.width, f.width * 1.1);
+    expect(resized.width / resized.height).toBeCloseTo(f.width / f.height, 9);
+  });
+
+  it('a corner drag past the opposite corner stops before the frame flips over', () => {
+    const f = frame();
+    const cornersBefore = frameCorners(f);
+    const anchor = cornersBefore[0];
+    const br = cornersBefore[2];
+    // drag through the anchor to the far side: the frame must not invert
+    const to = [
+      anchor[0] - (br[0] - anchor[0]),
+      anchor[1] - (br[1] - anchor[1]),
+    ];
+    const resized = dragFrame(f, 'br', br, to);
+    expect(resized.width).toBeGreaterThan(0);
+    expect(resized.height).toBeGreaterThan(0);
+    expect(resized.width / resized.height).toBeCloseTo(f.width / f.height, 9);
   });
 
   it('the top-centre handle rotates around the centre', () => {
@@ -246,6 +269,46 @@ describe('Delaunay triangulation and the piecewise-affine warp', () => {
     close(warp.map([0, 0])[0], 0, 9);
     close(warp.map([10, 10])[1], 10, 9);
   });
+
+  it('unmap reads the warp backwards', () => {
+    const from = [...square];
+    const to = square.map((p, i) => (i === 4 ? [p[0] + 2, p[1] - 1] : [p[0], p[1]]));
+    const warp = makeWarp(from, to);
+    for (const point of [[1, 1], [5.2, 5.1], [8, 3], [2.5, 9]]) {
+      const back = warp.unmap(warp.map(point));
+      close(back[0], point[0], 9);
+      close(back[1], point[1], 9);
+    }
+  });
+
+  it('a vertex pulled past the far edge stops before any triangle folds over', () => {
+    const from = [...square];
+    const to = square.map((p) => [p[0], p[1]]);
+    const triangles = delaunayTriangles(from);
+    // the centre dragged far out through the right edge
+    const stopped = limitWarpTarget(from, to, triangles, 4, [30, 5]);
+    expect(stopped[0]).toBeGreaterThan(5);
+    expect(stopped[0]).toBeLessThan(10);
+    close(stopped[1], 5, 9);
+    const moved = to.map((p, i) => (i === 4 ? stopped : p));
+    const area = ([a, b, c]: number[]) =>
+      (moved[b][0] - moved[a][0]) * (moved[c][1] - moved[a][1]) -
+      (moved[b][1] - moved[a][1]) * (moved[c][0] - moved[a][0]);
+    const original = ([a, b, c]: number[]) =>
+      (from[b][0] - from[a][0]) * (from[c][1] - from[a][1]) -
+      (from[b][1] - from[a][1]) * (from[c][0] - from[a][0]);
+    for (const triangle of triangles) {
+      // same winding as before the drag, and not squashed flat
+      expect(area(triangle) / original(triangle)).toBeGreaterThan(0.1);
+    }
+  });
+
+  it('a short move is not limited', () => {
+    const from = [...square];
+    const to = square.map((p) => [p[0], p[1]]);
+    const stopped = limitWarpTarget(from, to, delaunayTriangles(from), 4, [6, 4]);
+    expect(stopped).toEqual([6, 4]);
+  });
 });
 
 describe('coastline helpers', () => {
@@ -293,6 +356,26 @@ describe('views and hit-testing', () => {
     const view = createView({ minX: 0, maxX: 100, minY: 0, maxY: 50 }, 200, 100, 0, { flipY: false });
     const [, sy] = view.toScreen([0, 0]);
     close(sy, 0);
+  });
+
+  it('zooming keeps the data point under the cursor fixed', () => {
+    const view = createView({ minX: 0, maxX: 100, minY: 0, maxY: 50 }, 200, 100, 0);
+    const cursor = [50, 40];
+    const before = view.fromScreen(cursor);
+    view.zoomAt(cursor, 2);
+    const after = view.fromScreen(cursor);
+    close(after[0], before[0]);
+    close(after[1], before[1]);
+    close(view.scale, 4, 9); // was 2 px per unit, now double
+  });
+
+  it('panning moves the drawing by exactly the screen delta', () => {
+    const view = createView({ minX: 0, maxX: 100, minY: 0, maxY: 50 }, 200, 100, 0);
+    const before = view.toScreen([10, 10]);
+    view.pan(20, -8);
+    const after = view.toScreen([10, 10]);
+    close(after[0], before[0] + 20);
+    close(after[1], before[1] - 8);
   });
 
   it('hits the nearest marker inside the radius', () => {

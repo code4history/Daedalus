@@ -12,8 +12,8 @@ import { initOverlay } from './tab-overlay.js';
 import { initResidual } from './tab-residual.js';
 
 export { initOverlay, initResidual };
-export { arrowMagnification } from './tab-residual.js';
-export { formatFStatistic, formatMeasure, formatOrigin, formatScale } from './format.js';
+export { arrowMagnification } from './scene-kit.js';
+export { formatCoordinate, formatFStatistic, formatMeasure, formatOrigin, formatScale } from './format.js';
 
 export function initDemo(config = {}) {
   const doc = config.document ?? globalThis.document;
@@ -42,8 +42,6 @@ export function initDemo(config = {}) {
       button.classList.toggle('active', active);
       button.setAttribute('aria-selected', String(active));
     }
-    const status = $('status');
-    if (status) status.textContent = isOverlay ? '重ね合わせ' : '残差と F 検定';
   }
 
   for (const button of doc.querySelectorAll('[data-tab]')) {

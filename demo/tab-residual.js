@@ -2,9 +2,10 @@
  * Tab 2 「残差と F 検定」: the pixel/geo boards, residual arrows and the F test.
  *
  * This file does no fitting of its own. It calls `fit` (by default `fitWorldFile` from
- * `src`, injectable for tests) and only draws what comes back. Residual arrows are
- * drawn by applying the returned world file to each pixel point — that is reading the
- * output, not a second fitter.
+ * `src`, injectable for tests) and only draws what comes back. GCPs are image pixels
+ * with y down and the origin at the top left — the same convention as tab 1 and the
+ * world file — and the fit is handed pixels with y up (v negated). The returned world
+ * file is converted back to y down before it is shown or applied.
  *
  * Rules kept here:
  * - `canvas.getContext('2d')` may be `null` (jsdom). Every draw function returns early
@@ -14,6 +15,13 @@
 import { fitWorldFile } from '../src/index.ts';
 import { CONTRASTS, FIT_OPTIONS } from './presets.js';
 import {
+  RESIDUAL_NOISE_METRES,
+  arrowMagnification,
+  prepareCanvas,
+  worldFileFlipY,
+} from './scene-kit.js';
+import {
+  formatCoordinate,
   formatFStatistic,
   formatMeasure,
   formatOrigin,
@@ -21,13 +29,11 @@ import {
   splitWarnings,
 } from './format.js';
 
-const BOARD_WIDTH = 420;
-const BOARD_HEIGHT = 260;
 const BOARD_PADDING = { left: 64, right: 44, top: 44, bottom: 40 };
 /** Distance (board px) within which a press grabs a marker. */
 const GRAB_RADIUS = 14;
-/** The longest residual arrow is drawn about this long (board px). */
-const ARROW_TARGET_PX = 40;
+/** Extra range (fraction) around the data, so marks stay off the axes. */
+const AXIS_MARGIN = 0.1;
 
 const COLOR = {
   marker: '#c0392b',
@@ -58,46 +64,43 @@ const QUALITY_TEXT = {
 // coordinates (numbers only)
 // ---------------------------------------------------------------------------
 
-/** Data (y up) ↔ board (y down) with one uniform scale for both axes. */
-function makeMapper(points) {
+/**
+ * Data ↔ board with one uniform scale for both axes. The data range grows by
+ * AXIS_MARGIN on every side so no mark sits on an axis line. `flipY` (default true)
+ * is for data with y up (map coordinates); pass false for image pixels (y down), and
+ * the range then starts at the image origin (0, 0), drawn at the top left.
+ */
+function makeMapper(points, boardWidth, boardHeight, flipY = true) {
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   let minX = Math.min(...xs);
   let maxX = Math.max(...xs);
   let minY = Math.min(...ys);
   let maxY = Math.max(...ys);
-  if (maxX - minX < 1e-9) {
-    minX -= 1;
-    maxX += 1;
-  }
-  if (maxY - minY < 1e-9) {
-    minY -= 1;
-    maxY += 1;
-  }
-  const innerWidth = BOARD_WIDTH - BOARD_PADDING.left - BOARD_PADDING.right;
-  const innerHeight = BOARD_HEIGHT - BOARD_PADDING.top - BOARD_PADDING.bottom;
+  const padX = Math.max((maxX - minX) * AXIS_MARGIN, 1e-9);
+  const padY = Math.max((maxY - minY) * AXIS_MARGIN, 1e-9);
+  maxX += padX;
+  maxY += padY;
+  minX = flipY ? minX - padX : Math.min(0, minX - padX);
+  minY = flipY ? minY - padY : Math.min(0, minY - padY);
+  const innerWidth = boardWidth - BOARD_PADDING.left - BOARD_PADDING.right;
+  const innerHeight = boardHeight - BOARD_PADDING.top - BOARD_PADDING.bottom;
   const scale = Math.min(innerWidth / (maxX - minX), innerHeight / (maxY - minY));
   const offsetX = BOARD_PADDING.left + (innerWidth - scale * (maxX - minX)) / 2;
   const offsetY = BOARD_PADDING.bottom + (innerHeight - scale * (maxY - minY)) / 2;
   return {
     scale,
+    flipY,
     bounds: { minX, maxX, minY, maxY },
-    toBoard: ([x, y]) => [offsetX + (x - minX) * scale, BOARD_HEIGHT - offsetY - (y - minY) * scale],
-    fromBoard: ([bx, by]) => [minX + (bx - offsetX) / scale, minY + (BOARD_HEIGHT - offsetY - by) / scale],
+    toBoard: ([x, y]) => [
+      offsetX + (x - minX) * scale,
+      flipY ? boardHeight - offsetY - (y - minY) * scale : offsetY + (y - minY) * scale,
+    ],
+    fromBoard: ([bx, by]) => [
+      minX + (bx - offsetX) / scale,
+      flipY ? minY + (boardHeight - offsetY - by) / scale : minY + (by - offsetY) / scale,
+    ],
   };
-}
-
-/** Residuals shorter than this (metres) are floating-point noise: no arrows are drawn. */
-const RESIDUAL_NOISE_METRES = 1e-6;
-
-/**
- * How much to magnify residual arrows so the longest is about ARROW_TARGET_PX on the
- * board. Returns 0 when every residual is noise (draw no arrows); never shrinks (min 1).
- */
-export function arrowMagnification(maxResidualMetres, boardPxPerMetre) {
-  if (!(maxResidualMetres >= RESIDUAL_NOISE_METRES) || !(boardPxPerMetre > 0)) return 0;
-  const k = ARROW_TARGET_PX / (maxResidualMetres * boardPxPerMetre);
-  return k < 1 ? 1 : Math.round(k);
 }
 
 function applyWorldFile(worldFile, [u, v]) {
@@ -107,10 +110,11 @@ function applyWorldFile(worldFile, [u, v]) {
   ];
 }
 
-function residualsOf(result, gcps) {
-  if (!result?.worldFile) return [];
+/** Residuals (実測 − 推定) of every GCP in map coordinates, with the y-down world file. */
+function residualsOf(worldFile, gcps) {
+  if (!worldFile) return [];
   return gcps.map((pair) => {
-    const predicted = applyWorldFile(result.worldFile, pair.pixel);
+    const predicted = applyWorldFile(worldFile, pair.pixel);
     const dx = pair.geo[0] - predicted[0];
     const dy = pair.geo[1] - predicted[1];
     return { predicted, dx, dy, length: Math.hypot(dx, dy) };
@@ -121,16 +125,21 @@ function copyGcps(gcps) {
   return gcps.map((pair) => ({ pixel: [pair.pixel[0], pair.pixel[1]], geo: [pair.geo[0], pair.geo[1]] }));
 }
 
+/** Fit input: pixels with y up (v negated), like tab 1. */
+function fitPairs(gcps) {
+  return gcps.map((pair) => ({ pixel: [pair.pixel[0], -pair.pixel[1]], geo: [pair.geo[0], pair.geo[1]] }));
+}
+
 // ---------------------------------------------------------------------------
 // drawing (each returns early when there is no 2D context)
 // ---------------------------------------------------------------------------
 
-function drawFrame(ctx, mapper, unitLabel) {
-  ctx.clearRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+function drawFrame(ctx, mapper, unitLabel, boardWidth, boardHeight) {
+  ctx.clearRect(0, 0, boardWidth, boardHeight);
   ctx.save();
   ctx.strokeStyle = COLOR.grid;
   ctx.lineWidth = 1;
-  ctx.strokeRect(0.5, 0.5, BOARD_WIDTH - 1, BOARD_HEIGHT - 1);
+  ctx.strokeRect(0.5, 0.5, boardWidth - 1, boardHeight - 1);
   const [x0, y0] = mapper.toBoard([mapper.bounds.minX, mapper.bounds.minY]);
   const [x1] = mapper.toBoard([mapper.bounds.maxX, mapper.bounds.minY]);
   const [, y1] = mapper.toBoard([mapper.bounds.minX, mapper.bounds.maxY]);
@@ -140,14 +149,19 @@ function drawFrame(ctx, mapper, unitLabel) {
   ctx.lineTo(x0, y0);
   ctx.lineTo(x1, y0);
   ctx.stroke();
+  // Range labels sit outside the axes: under the x axis for map coordinates (y up),
+  // above it for image pixels (y down, the x axis is the top edge).
+  const text = unitLabel === 'px' ? (value) => String(Math.round(value)) : formatCoordinate;
+  const xLabelY = mapper.flipY ? y0 + 14 : y0 - 7;
   ctx.fillStyle = COLOR.label;
   ctx.font = '10px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`${formatMeasure(mapper.bounds.minX)}`, x0, y0 + 14);
+  ctx.fillText(text(mapper.bounds.minX), x0, xLabelY);
   ctx.textAlign = 'right';
-  ctx.fillText(`${formatMeasure(mapper.bounds.maxX)} ${unitLabel}`, x1, y0 + 14);
-  ctx.fillText(`${formatMeasure(mapper.bounds.maxY)}`, x0 - 4, y1 + 4);
-  ctx.fillText(`${formatMeasure(mapper.bounds.minY)}`, x0 - 4, y0);
+  ctx.fillText(`${text(mapper.bounds.maxX)} ${unitLabel}`, x1, xLabelY);
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text(mapper.bounds.maxY), x0 - 6, y1);
+  if (mapper.flipY) ctx.fillText(text(mapper.bounds.minY), x0 - 6, y0);
   ctx.restore();
 }
 
@@ -212,24 +226,22 @@ export function initResidual(config = {}) {
     rms: $('rms'),
     memo: $('residual-memo'),
     badges: $('residual-badges'),
+    warningHeading: $('residual-warning-heading'),
     residualBody: $('residual-body'),
     residualScale: $('residual-scale'),
     fText: $('f-text'),
     fBars: $('f-bars'),
-    sseText: $('sse-text'),
     sseBars: $('sse-bars'),
     error: $('error'),
     version: $('version'),
   };
-
-  const pixelCtx = el.pixelCanvas?.getContext?.('2d') ?? null;
-  const geoCtx = el.geoCanvas?.getContext?.('2d') ?? null;
 
   const state = {
     activePreset: null,
     gcps: [],
     pixelMapper: null,
     result: null,
+    worldFile: null,
     recalcCount: 0,
     dragIndex: -1,
     dragStartPixel: null,
@@ -282,7 +294,6 @@ export function initResidual(config = {}) {
     const id = `${group.key}:${option.key}`;
     state.activePreset = id;
     state.gcps = copyGcps(option.gcps);
-    state.pixelMapper = makeMapper(state.gcps.map((pair) => pair.pixel));
     markPressed(id);
     setText(el.expectation, option.expectation);
     recalculate();
@@ -299,7 +310,7 @@ export function initResidual(config = {}) {
 
   function renderWorldFile(result) {
     clear(el.worldfileBody);
-    const wf = result.worldFile;
+    const wf = state.worldFile;
     for (const [key, description, kind] of WORLD_FILE_ROWS) {
       const row = make('tr');
       row.appendChild(make('th', '', key));
@@ -309,7 +320,10 @@ export function initResidual(config = {}) {
       row.appendChild(make('td', 'daedalus-muted', description));
       el.worldfileBody?.appendChild(row);
     }
-    setText(el.similarShape, wf && result.similarityOnly ? '相似の形: xSkew = −ySkew・xScale = yScale' : '');
+    setText(
+      el.similarShape,
+      wf && result.similarityOnly ? '相似の形: xScale = −yScale・xSkew = ySkew' : '',
+    );
   }
 
   function renderWarnings(result) {
@@ -322,11 +336,7 @@ export function initResidual(config = {}) {
     for (const badge of badges) {
       el.badges?.appendChild(make('span', 'daedalus-badge', badge));
     }
-  }
-
-  function residualMagnification(residuals, geoMapper) {
-    if (!geoMapper) return 0;
-    return arrowMagnification(Math.max(0, ...residuals.map((r) => r.length)), geoMapper.scale);
+    if (el.warningHeading) el.warningHeading.hidden = badges.length === 0;
   }
 
   function renderResiduals(residuals, k) {
@@ -341,7 +351,7 @@ export function initResidual(config = {}) {
     });
     setText(
       el.residualScale,
-      residuals.length === 0 ? '' : k === 0 ? '矢印なし（残差はほぼ 0）' : `矢印 ×${k}`,
+      residuals.length === 0 ? '' : k === 0 ? '矢印なし（残差はほぼ 0）' : `矢印＝推定のずれ ×${k}`,
     );
   }
 
@@ -381,40 +391,50 @@ export function initResidual(config = {}) {
   function renderSse(result) {
     const debug = result.debug ?? {};
     if (debug.sseSimilarity === undefined || debug.sseAffine === undefined) {
-      setText(el.sseText, '');
       renderBars(el.sseBars, []);
       return;
     }
-    setText(el.sseText, '');
     renderBars(el.sseBars, [
       { label: '相似', value: debug.sseSimilarity, className: 'daedalus-bar-similar' },
       { label: 'affine', value: debug.sseAffine, className: 'daedalus-bar-affine' },
     ]);
   }
 
+  function boardSize(canvas) {
+    const rect = canvas?.getBoundingClientRect?.() ?? { width: 0, height: 0 };
+    return { width: rect.width, height: rect.height };
+  }
+
   function drawPixelBoard() {
-    if (!pixelCtx || !state.pixelMapper) return;
-    drawFrame(pixelCtx, state.pixelMapper, 'px');
+    const { ctx, width, height } = prepareCanvas(el.pixelCanvas);
+    if (!ctx || !state.pixelMapper) return;
+    drawFrame(ctx, state.pixelMapper, 'px', width, height);
     state.gcps.forEach((pair, index) =>
-      drawMarker(pixelCtx, state.pixelMapper.toBoard(pair.pixel), index, index === state.dragIndex),
+      drawMarker(ctx, state.pixelMapper.toBoard(pair.pixel), index, index === state.dragIndex),
     );
   }
 
   function drawGeoBoard(residuals, k, geoMapper) {
-    if (!geoCtx || !geoMapper) return;
-    drawFrame(geoCtx, geoMapper, 'm');
+    const { ctx, width, height } = prepareCanvas(el.geoCanvas);
+    if (!ctx || !geoMapper) return;
+    drawFrame(ctx, geoMapper, 'm', width, height);
+    // 実測位置 → 実測位置 + k·(推定 − 実測), the same direction as tab 1
     if (k > 0) residuals.forEach((r, index) => {
       const actual = state.gcps[index].geo;
-      const from = [actual[0] - k * r.dx, actual[1] - k * r.dy];
-      drawArrow(geoCtx, geoMapper.toBoard(from), geoMapper.toBoard(actual));
+      const target = [actual[0] - k * r.dx, actual[1] - k * r.dy];
+      drawArrow(ctx, geoMapper.toBoard(actual), geoMapper.toBoard(target));
     });
-    state.gcps.forEach((pair, index) => drawMarker(geoCtx, geoMapper.toBoard(pair.geo), index, false));
+    state.gcps.forEach((pair, index) => drawMarker(ctx, geoMapper.toBoard(pair.geo), index, false));
   }
 
   function render(result) {
-    const geoMapper = state.gcps.length > 0 ? makeMapper(state.gcps.map((pair) => pair.geo)) : null;
-    const residuals = residualsOf(result, state.gcps);
-    const k = residualMagnification(residuals, geoMapper);
+    rebuildPixelMapper();
+    const size = boardSize(el.geoCanvas);
+    const geoMapper = state.gcps.length > 0 ? makeMapper(state.gcps.map((pair) => pair.geo), size.width, size.height) : null;
+    const residuals = residualsOf(state.worldFile, state.gcps);
+    const k = geoMapper
+      ? arrowMagnification(Math.max(0, ...residuals.map((r) => r.length)), geoMapper.scale)
+      : 0;
 
     setText(
       el.modelLabel,
@@ -442,11 +462,13 @@ export function initResidual(config = {}) {
     state.recalcCount += 1;
     setText(el.error, '');
     try {
-      const result = fit(copyGcps(state.gcps), FIT_OPTIONS);
+      const result = fit(fitPairs(state.gcps), FIT_OPTIONS);
       state.result = result;
+      state.worldFile = result.worldFile === null ? null : worldFileFlipY(result.worldFile);
       render(result);
     } catch (error) {
       state.result = null;
+      state.worldFile = null;
       setText(el.error, error instanceof Error ? error.message : String(error));
       drawPixelBoard();
     }
@@ -456,12 +478,19 @@ export function initResidual(config = {}) {
 
   function boardPointFromEvent(event) {
     const rect = el.pixelCanvas.getBoundingClientRect();
-    const sx = rect.width > 0 ? BOARD_WIDTH / rect.width : 1;
-    const sy = rect.height > 0 ? BOARD_HEIGHT / rect.height : 1;
-    return [(event.clientX - rect.left) * sx, (event.clientY - rect.top) * sy];
+    return [event.clientX - rect.left, event.clientY - rect.top];
+  }
+
+  function rebuildPixelMapper() {
+    const size = boardSize(el.pixelCanvas);
+    // image pixels: y down, origin at the top left
+    state.pixelMapper = state.gcps.length > 0
+      ? makeMapper(state.gcps.map((pair) => pair.pixel), size.width, size.height, false)
+      : null;
   }
 
   function onPointerDown(event) {
+    rebuildPixelMapper();
     if (!state.pixelMapper) return;
     const [bx, by] = boardPointFromEvent(event);
     let best = -1;
@@ -502,11 +531,9 @@ export function initResidual(config = {}) {
   function pixelMarkers() {
     if (!state.pixelMapper || !el.pixelCanvas) return [];
     const rect = el.pixelCanvas.getBoundingClientRect();
-    const sx = rect.width > 0 ? rect.width / BOARD_WIDTH : 1;
-    const sy = rect.height > 0 ? rect.height / BOARD_HEIGHT : 1;
     return state.gcps.map((pair) => {
       const [bx, by] = state.pixelMapper.toBoard(pair.pixel);
-      return [rect.left + bx * sx, rect.top + by * sy];
+      return [rect.left + bx, rect.top + by];
     });
   }
 
@@ -517,6 +544,14 @@ export function initResidual(config = {}) {
   el.pixelCanvas?.addEventListener('pointermove', onPointerMove);
   el.pixelCanvas?.addEventListener('pointerup', onPointerUp);
   el.pixelCanvas?.addEventListener('pointercancel', onPointerUp);
+  const redraw = () => {
+    rebuildPixelMapper();
+    if (state.result !== null) render(state.result);
+  };
+  globalThis.addEventListener?.('resize', redraw);
+  if (typeof ResizeObserver !== 'undefined' && el.pixelCanvas) {
+    new ResizeObserver(redraw).observe(el.pixelCanvas);
+  }
   const first = CONTRASTS[0];
   applyPreset(first, first.options[0]);
 
@@ -528,7 +563,10 @@ export function initResidual(config = {}) {
       gcps: copyGcps(state.gcps),
       pixelMarkers: pixelMarkers(),
       result: state.result,
-      hasContext: { pixel: pixelCtx !== null, geo: geoCtx !== null },
+      hasContext: {
+        pixel: (el.pixelCanvas?.getContext?.('2d') ?? null) !== null,
+        geo: (el.geoCanvas?.getContext?.('2d') ?? null) !== null,
+      },
     }),
   };
 }

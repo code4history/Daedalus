@@ -8,7 +8,7 @@ export const CRS_CHOICES = Object.freeze([
   {
     id: 'EPSG:6674',
     label: '平面直角 VI 系',
-    def: '+proj=tmerc +lat_0=36 +lon_0=137.166666666667 +k=0.9999 +x_0=0 +y_0=0 +ellps=GRS80 +units=m +no_defs',
+    def: '+proj=tmerc +lat_0=36 +lon_0=136 +k=0.9999 +x_0=0 +y_0=0 +ellps=GRS80 +units=m +no_defs',
   },
   {
     id: 'EPSG:6677',
