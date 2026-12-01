@@ -13,13 +13,19 @@ English README is [here](./README.md).
 
 ## デモ
 
-デモは GitHub Pages で公開しています: <https://code4history.dev/Daedalus/>（当てはめのページは [`demo/worldfile-fit.html`](https://code4history.dev/Daedalus/demo/worldfile-fit.html)）。`pnpm run dev` で同じページが手元で開きます。プリセットのボタンで、明確に違う結果になる GCP の組を切り替えられます。
+デモは GitHub Pages で公開しています: <https://code4history.dev/Daedalus/>（当てはめのページは [`demo/worldfile-fit.html`](https://code4history.dev/Daedalus/demo/worldfile-fit.html)）。`pnpm run dev` で同じページが手元で開きます。
 
-- **モデル**: 回転と縮尺だけの地図は相似で当たり、同じ点に横方向の shear を加えると affine に切り替わります（F は臨界値を大きく超えます）。
-- **点の数**: GCP 2 点は `preview`（仮の答え）、3 点は `adoptable` でも affine を評価せず、5 点で affine を評価して F の棒が出ます。
-- **点の並び**: 一直線に近い組だけが `nearCollinearSource` を出し、affine を評価しません。
-- **誤った点**: 1 点を約 75 m ずらしても品質の札は `adoptable` のままで、その点の長い残差の矢印と RMS でだけ見えます。品質の札は点の数で決まる判定で、誤差の大きさは見ません（デモでも札の横にそう書いています）。
-- **点のドラッグ**: 点を手で動かすと、プリセットのボタンの押下が外れ、見え方の 1 行は「プリセットではない入力」の説明に替わります。
+主のタブは「重ね合わせ」です。① で切り出し枠（既定 250 × 187.5 km）を動かし、② に切り出した地図と GCP を置きます。GCP を動かさなければ、① で灰色の海岸線に赤い細線がぴったり重なり、6 値は真値と一致して差は 0 で緑になります。シアーを入れると採用モデルが相似から affine に替わります。「地図ごと歪ませる」で GCP を引くと、② の絵と格子が一緒に歪み、① の赤い線が灰色からずれ、RMS と 6 値の差に出ます。「点だけ動かす」は GCP の打ち間違いで、絵は動かず、その点の矢印がいちばん長くなります。
+
+もう 1 つのタブ「残差と F 検定」は、残差の表・矢印・F 検定を拡大して見せるものです。
+
+## 画素の向き
+
+`fitWorldFile` の `pixel` は v 上向きで渡してください。画像の画素が y 下向き（原点は左上）なら、v の符号を反転して渡します。
+
+- y 下向きの画素に合わせた world file に直すときは、B（`xSkew`）と E（`yScale`）の符号を変えます。C（`xOrigin`）と F（`yOrigin`）は変えません。
+- 反転を忘れると、3〜4 点だと相似の答えが大きく外れたまま `adoptable` に見えます。
+- C と F は画像の左上の角に対応します（world file の慣習は左上の画素の中心です）。
 
 ## インストール
 
