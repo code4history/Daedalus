@@ -1,15 +1,15 @@
 /**
- * Demo presets (data only — this module never touches the DOM).
+ * Tab 2 presets (data only — this module never touches the DOM).
  *
- * Both the demo page (`demo/main.js`) and the tests (`tests/demo-presets.test.ts`,
- * `tests/demo-wiring.test.ts`) import these values, so a typo here shows up as a test that no
- * longer splits the way the contrast promises.
+ * Both the demo page (`demo/tab-residual.js`) and the tests import these values, so a
+ * typo here shows up as a test that no longer splits the way the preset name promises.
  *
- * Coordinates: the CRS side is a planar metric system near Kyoto Station (JGD2011 / Japan
- * Plane Rectangular CS VI, metres). The pixel side has its v axis pointing UP (origin at the
- * bottom-left). The "true" map is a similarity: 2.5 m/px, rotated 4°, origin (-22000, -112000).
- * A small fixed error (0.1–0.5 m) is added to every CRS point, as real GCPs always have some;
- * with zero error the affine F test would never be reached for a similarity map.
+ * Coordinates: the CRS side is a planar metric system near Kyoto Station (JGD2011 /
+ * Japan Plane Rectangular CS VI, metres). The pixel side has its v axis pointing UP
+ * (origin at the bottom-left). The "true" map is a similarity: 2.5 m/px, rotated 4°,
+ * origin (-22000, -112000). A small fixed error (0.1–0.5 m) is added to every CRS
+ * point, as real GCPs always have some; with zero error the affine F test would never
+ * be reached for a similarity map.
  */
 
 export const GEO_BASIS = Object.freeze({ kind: 'planar_xy', axisOrder: 'xy', unit: 'm' });
@@ -81,93 +81,91 @@ const ONE_WRONG = Object.freeze(
 );
 
 /**
- * Four contrasts. Each option is one button: pressing it loads its GCPs and runs the fit once.
- * `expectation` is the one line shown under the bar ("with this input you should see ...").
+ * Four preset groups. Each option is one button: pressing it loads its GCPs and runs
+ * the fit once. `expectation` is the one short line shown under the bar.
  */
 export const CONTRASTS = Object.freeze([
   {
     key: 'model',
-    title: 'モデルが分かれる',
+    title: 'モデル',
     options: [
       {
         key: 'similar',
-        label: '回転と縮尺だけの地図',
-        expectation:
-          '「相似」を採る。6 値は相似の形（xSkew = −ySkew・xScale = yScale）。残差の矢印はどれも短い。warning が 2 つ出るが正常。',
+        label: '回転と縮尺だけ（相似）',
+        expectation: '相似を採る。残差の矢印はどれも短い',
         gcps: BASE,
       },
       {
         key: 'sheared',
-        label: '横にゆがんだ地図',
-        expectation: '「affine」を採る。xSkew と −ySkew が一致しない。F は臨界値を大きく超え、相似の SSE が affine よりずっと大きい。',
+        label: '横に歪んだ地図（affine）',
+        expectation: 'affine を採る。F が臨界値を大きく超える',
         gcps: SHEARED,
       },
     ],
   },
   {
     key: 'count',
-    title: '点の数で確かさが分かれる',
+    title: '点の数',
     options: [
       {
         key: 'two',
-        label: 'GCP 2 点',
-        expectation: '品質は preview（仮の答え）。affine は評価しない。',
+        label: 'GCP 2 点（preview）',
+        expectation: '品質は preview。affine は評価しない',
         gcps: Object.freeze(BASE.slice(0, 2)),
       },
       {
         key: 'three',
-        label: 'GCP 3 点',
-        expectation: '品質は adoptable（採用できる）。ただし点が足りず affine は評価しない（F の棒は出ない）。',
+        label: 'GCP 3 点（affine 未評価）',
+        expectation: '品質は adoptable。affine は評価しない',
         gcps: Object.freeze(BASE.slice(0, 3)),
       },
       {
         key: 'five',
-        label: 'GCP 5 点',
-        expectation: '5 点で初めて affine を評価する。F と臨界値の棒が出る（この入力では F は小さく、相似のまま）。',
+        label: 'GCP 5 点（相似のまま）',
+        expectation: 'F を評価するが、この入力では相似のまま',
         gcps: BASE,
       },
     ],
   },
   {
     key: 'layout',
-    title: '点の並びで警告が分かれる',
+    title: '点の並び',
     options: [
       {
         key: 'spread',
-        label: 'ばらけた 5 点',
-        expectation: '一直線の警告（nearCollinearSource）は出ない。affine を評価する。',
+        label: 'ばらけた 5 点（警告なし）',
+        expectation: '一直線の警告は出ない',
         gcps: BASE,
       },
       {
         key: 'collinear',
-        label: '一直線に近い 5 点',
-        expectation: 'nearCollinearSource（一直線に近い）が出て、affine を評価しない。',
+        label: '一直線の 5 点（共線警告）',
+        expectation: '点が一直線に近い警告が出る',
         gcps: COLLINEAR,
       },
     ],
   },
   {
     key: 'outlier',
-    title: '誤った点が見える',
+    title: '誤った点',
     options: [
       {
         key: 'correct',
-        label: '正しい 5 点',
-        expectation: 'RMS は 1 m 未満。残差の矢印はどれも短い。',
+        label: '正しい 5 点（RMS 小）',
+        expectation: 'RMS は 1 m 未満',
         gcps: BASE,
       },
       {
         key: 'oneWrong',
-        label: '1 点だけ誤った 5 点',
-        expectation:
-          '3 番の残差の矢印だけが長く伸び、RMS が数十 m に増える。1 点の誤りは品質の札（adoptable のまま）では止まらず、残差の矢印と RMS でしか見えない。',
+        label: '1 点誤り（残差が大きい）',
+        expectation: '3 番の残差だけが長く、RMS が大きく増える',
         gcps: ONE_WRONG,
       },
     ],
   },
 ]);
 
-/** Look up one option by contrast key and option key. */
+/** Look up one option by preset group key and option key. */
 export function findPreset(contrastKey, optionKey) {
   return CONTRASTS.find((contrast) => contrast.key === contrastKey)?.options.find((option) => option.key === optionKey);
 }

@@ -1,0 +1,20 @@
+{
+  "source": "Natural Earth 1:10m Physical Vectors - Land",
+  "repository": "https://github.com/nvkelso/natural-earth-vector",
+  "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_land.geojson",
+  "release": "v5.1.2",
+  "license": "public domain",
+  "retrieved": "2026-12-01",
+  "clipBboxLonLat": [
+    122,
+    20,
+    154,
+    46
+  ],
+  "clipMethod": "Sutherland-Hodgman per ring against the bbox",
+  "thinning": "Douglas-Peucker tolerance 0.002 deg, coordinates rounded to 5 decimals",
+  "generatedBy": "scripts/build-demo-coastline.mjs",
+  "output": "demo/data/japan-land.geojson",
+  "bytes": 265103,
+  "rings": 515
+}

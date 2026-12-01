@@ -1,7 +1,188 @@
 /* Page-specific styles for the world-file fitting demo (the shared shell is demo-shell.css). */
 
+[hidden] {
+  display: none !important;
+}
+
+.c4h-portal-footer {
+  padding: 8px;
+}
+
+.daedalus-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 8px 16px;
+  background: #ffffff;
+  border-bottom: 1px solid #e3e8ef;
+  font-size: 13px;
+}
+
+.daedalus-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.daedalus-control select {
+  padding: 3px 6px;
+  border: 1px solid #9fb3c8;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.daedalus-control input[type="range"] {
+  width: 130px;
+  vertical-align: middle;
+}
+
+.daedalus-control label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  font-size: 12px;
+}
+
+.daedalus-reset {
+  background: #ffffff !important;
+  color: #1a2744 !important;
+  border-color: #9fb3c8 !important;
+}
+
+.daedalus-overlay-boards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 16px;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.daedalus-board-wrap {
+  flex: 0 1 auto;
+}
+
+.daedalus-board {
+  display: block;
+  background: #f8fafc;
+  border: 1px solid #dfe6ee;
+  touch-action: none;
+}
+
+#source-canvas {
+  cursor: grab;
+}
+
+#source-canvas:active {
+  cursor: grabbing;
+}
+
+#crop-canvas {
+  cursor: crosshair;
+}
+
+.daedalus-legend-line {
+  font-size: 11px;
+  color: #4a5b6d;
+  padding: 3px 2px 0;
+  min-height: 16px;
+}
+
+.daedalus-result-panel {
+  flex: 1 1 300px;
+  min-width: 290px;
+  max-width: 380px;
+}
+
+.daedalus-result-body {
+  padding: 10px 12px 12px;
+}
+
+.daedalus-model-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.daedalus-model {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: #e8f1fb;
+  color: #1f4f8f;
+  font-weight: 600;
+}
+
+.daedalus-model.daedalus-affine {
+  background: #fdf0e6;
+  color: #a04000;
+}
+
+.daedalus-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+  min-height: 20px;
+}
+
+.daedalus-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #fdf3d0;
+  color: #8a6d1a;
+  border: 1px solid #e8d48a;
+}
+
+.daedalus-memo {
+  min-height: 18px;
+  margin: 2px 0 6px;
+}
+
+.daedalus-memo-text {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: #eef1f5;
+  color: #5a6b7d;
+}
+
+.daedalus-values-table th,
+.daedalus-values-table td {
+  font-size: 11px;
+  padding: 3px 5px;
+}
+
+.daedalus-values-table thead th {
+  color: #4a5b6d;
+  font-weight: 600;
+}
+
+.daedalus-match {
+  color: #1e7e34;
+  font-weight: 700;
+}
+
+.daedalus-scale-big {
+  font-size: 18px;
+  font-weight: 700;
+  color: #d35400;
+  padding: 2px 2px 0;
+  min-height: 22px;
+}
+
+/* ---- tab 2 ---- */
+
 .daedalus-presets {
-  padding: 12px 16px 4px;
+  padding: 6px 16px 2px;
   background: #ffffff;
   border-bottom: 1px solid #e3e8ef;
 }
@@ -9,7 +190,7 @@
 .daedalus-preset-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  gap: 6px 12px;
 }
 
 .daedalus-preset-group {
@@ -24,11 +205,10 @@
   font-weight: 600;
   color: #4a5b6d;
   margin-right: 2px;
-  min-width: 11em;
 }
 
 .daedalus-preset-btn {
-  padding: 5px 12px;
+  padding: 3px 8px;
   border: 1.5px solid #9fb3c8;
   border-radius: 4px;
   background: #ffffff;
@@ -48,78 +228,47 @@
 }
 
 .daedalus-expectation {
-  margin: 10px 0 6px;
-  font-size: 13px;
+  margin: 3px 0;
+  font-size: 12px;
   color: #1f2d3d;
+  min-height: 16px;
 }
 
 .daedalus-boards {
   display: flex;
   flex-wrap: wrap;
   gap: 16px;
-  padding: 12px 16px;
-}
-
-.daedalus-board {
-  display: block;
-  width: 420px;
-  max-width: 100%;
-  height: auto;
-  aspect-ratio: 420 / 320;
-  background: #f8fafc;
-  border: 1px solid #dfe6ee;
-}
-
-#pixel-canvas {
-  cursor: grab;
-  touch-action: none;
-}
-
-#pixel-canvas:active {
-  cursor: grabbing;
+  padding: 6px 16px;
+  justify-content: center;
 }
 
 .daedalus-results {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 12px;
-  padding: 0 16px 16px;
+  padding: 0 16px 12px;
 }
 
 .daedalus-card {
-  padding: 12px 16px;
+  padding: 8px 12px;
 }
 
 .daedalus-card h2 {
   margin: 0 0 8px;
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .daedalus-card h3 {
-  margin: 14px 0 6px;
-  font-size: 13px;
-}
-
-.daedalus-model {
-  display: inline-block;
-  margin: 0 0 8px;
-  padding: 4px 10px;
-  border-radius: 4px;
-  background: #e8f1fb;
-  color: #1f4f8f;
-  font-weight: 600;
-}
-
-.daedalus-model.daedalus-affine {
-  background: #fdf0e6;
-  color: #a04000;
+  margin: 10px 0 6px;
+  font-size: 12px;
+  color: #4a5b6d;
 }
 
 .daedalus-facts {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 4px 12px;
-  margin: 0;
+  margin: 8px 0 0;
   font-size: 13px;
 }
 
@@ -192,19 +341,10 @@
 .daedalus-bar-similar { background: #3a7bd5; }
 .daedalus-bar-affine { background: #a04000; }
 
-.daedalus-warnings {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-}
-
-.daedalus-warnings li {
-  margin: 2px 0;
-}
-
-@media (max-width: 480px) {
+@media (max-width: 720px) {
   .daedalus-boards,
-  .daedalus-results {
+  .daedalus-results,
+  .daedalus-overlay-boards {
     padding-left: 8px;
     padding-right: 8px;
   }

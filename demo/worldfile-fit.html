@@ -3,80 +3,133 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Daedalus World-file Fitting Demo</title>
+  <title>Daedalus - world file の推定</title>
   <link rel="stylesheet" href="./demo-shell.css">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body class="c4h-app" data-demo-auto-init="true">
   <header class="c4h-header">
-    <a class="c4h-back-link" href="../index.html">← デモ一覧</a>
-    <h1>Daedalus - World-file Fitting Demo</h1>
-    <span id="status" class="c4h-status">初期化中...</span>
+    <a class="c4h-back-link" href="../index.html">← 一覧</a>
+    <h1>Daedalus — world file の推定</h1>
+    <div id="overlay-preset-bar" class="c4h-btn-group"></div>
+    <div class="c4h-btn-group" role="tablist" aria-label="表示の切り替え">
+      <button id="tab-btn-overlay" data-tab="overlay" class="c4h-header-btn c4h-tab-btn active" type="button" aria-selected="true">重ね合わせ</button>
+      <button id="tab-btn-residual" data-tab="residual" class="c4h-header-btn c4h-tab-btn" type="button" aria-selected="false">残差と F 検定</button>
+    </div>
+    <span id="status" class="c4h-status"></span>
   </header>
 
-  <section class="daedalus-presets" aria-label="プリセット">
-    <div id="preset-bar" class="daedalus-preset-bar"></div>
-    <p class="daedalus-expectation"><strong>見え方:</strong> <span id="preset-expectation"></span></p>
+  <section id="controls-overlay" class="daedalus-controls" aria-label="条件">
+    <label class="daedalus-control">元地図の CRS
+      <select id="overlay-crs"></select>
+    </label>
+    <label class="daedalus-control">シアー
+      <input id="overlay-shear" type="range" min="-20" max="20" step="1" value="0">
+      <span id="overlay-shear-value">0°</span>
+    </label>
+    <span class="daedalus-control">ドラッグ:
+      <label><input type="radio" name="overlay-mode" id="overlay-mode-warp" checked>地図ごと歪ませる</label>
+      <label><input type="radio" name="overlay-mode" id="overlay-mode-points">点だけ動かす</label>
+    </span>
+    <button id="overlay-reset" class="c4h-header-btn daedalus-reset" type="button">リセット</button>
   </section>
 
+  <div id="tab-overlay" class="daedalus-tab">
+    <div class="daedalus-overlay-boards">
+      <div class="c4h-panel-wrap daedalus-board-wrap">
+        <div class="c4h-panel-label">① 元地図・切り出し枠・重ね合わせ（枠: 移動・拡縮・回転）</div>
+        <canvas id="source-canvas" class="daedalus-board" width="480" height="520"></canvas>
+        <div id="overlay-legend" class="daedalus-legend-line"></div>
+      </div>
+      <div class="c4h-panel-wrap daedalus-board-wrap">
+        <div class="c4h-panel-label">② 切り出した地図と GCP（追加・移動・右クリック削除）</div>
+        <canvas id="crop-canvas" class="daedalus-board" width="400" height="520"></canvas>
+        <div class="daedalus-legend-line">GCP: 画素 p と A(p₀) の対</div>
+      </div>
+      <section class="c4h-panel daedalus-result-panel">
+        <div class="c4h-panel-label">③ 結果（モデル・RMS・6 値の真値と推定値と差）</div>
+        <div class="daedalus-result-body">
+          <p class="daedalus-model-line">
+            <span id="overlay-model" class="daedalus-model">—</span>
+            <span id="overlay-rms" class="daedalus-num">RMS —</span>
+          </p>
+          <div id="overlay-badges" class="daedalus-badge-row"></div>
+          <div id="overlay-memo" class="daedalus-memo"></div>
+          <table class="daedalus-table daedalus-values-table">
+            <thead>
+              <tr><th>6 値</th><th id="overlay-true-heading">真値</th><th>推定値</th><th>差</th></tr>
+            </thead>
+            <tbody id="overlay-values-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="tab-residual" class="daedalus-tab" hidden>
+    <section class="daedalus-presets" aria-label="プリセット">
+      <div id="residual-preset-bar" class="daedalus-preset-bar"></div>
+      <p id="residual-expectation" class="daedalus-expectation"></p>
+    </section>
+
+    <div class="daedalus-boards">
+      <div class="c4h-panel-wrap">
+        <div class="c4h-panel-label">pixel（v 上向き）— ドラッグで動かす</div>
+        <canvas id="pixel-canvas" class="daedalus-board" width="420" height="260"></canvas>
+      </div>
+      <div class="c4h-panel-wrap">
+        <div class="c4h-panel-label">CRS 平面座標（m）と残差の矢印</div>
+        <canvas id="geo-canvas" class="daedalus-board" width="420" height="260"></canvas>
+        <div id="residual-scale" class="daedalus-scale-big"></div>
+      </div>
+    </div>
+
+    <div class="daedalus-results">
+      <section class="c4h-card daedalus-card">
+        <h2>採用したモデル</h2>
+        <p id="model-label" class="daedalus-model">—</p>
+        <dl class="daedalus-facts">
+          <dt>品質</dt>
+          <dd><code id="quality-gate">—</code> <span id="quality-text" class="daedalus-muted"></span></dd>
+          <dt>状態</dt>
+          <dd><code id="fit-status">—</code></dd>
+          <dt>RMS</dt>
+          <dd id="rms">—</dd>
+        </dl>
+      </section>
+
+      <section class="c4h-card daedalus-card">
+        <h2>world file の 6 値</h2>
+        <table class="daedalus-table">
+          <tbody id="worldfile-body"></tbody>
+        </table>
+        <p id="similar-shape" class="daedalus-shape"></p>
+      </section>
+
+      <section class="c4h-card daedalus-card">
+        <h2>F 検定</h2>
+        <p id="f-text"></p>
+        <div id="f-bars" class="daedalus-bars"></div>
+        <h3>SSE（相似と affine）</h3>
+        <div id="sse-bars" class="daedalus-bars"></div>
+      </section>
+
+      <section class="c4h-card daedalus-card">
+        <h2>残差（実測 − 推定・m）</h2>
+        <table class="daedalus-table">
+          <thead>
+            <tr><th>#</th><th>dx</th><th>dy</th><th>長さ</th></tr>
+          </thead>
+          <tbody id="residual-body"></tbody>
+        </table>
+        <h3>警告</h3>
+        <div id="residual-badges" class="daedalus-badge-row"></div>
+        <div id="residual-memo" class="daedalus-memo"></div>
+      </section>
+    </div>
+  </div>
+
   <div id="error" class="c4h-error"></div>
-
-  <div class="daedalus-boards">
-    <div class="c4h-panel-wrap">
-      <div class="c4h-panel-label">入力: pixel（地図画像の座標・v 軸は上向き・原点は左下）— 点はドラッグできる</div>
-      <canvas id="pixel-canvas" class="daedalus-board" width="420" height="320"></canvas>
-    </div>
-    <div class="c4h-panel-wrap">
-      <div class="c4h-panel-label">入力: CRS の平面座標（京都駅付近・JGD2011 平面直角 VI 系・m）と残差の矢印</div>
-      <canvas id="geo-canvas" class="daedalus-board" width="420" height="320"></canvas>
-      <div id="residual-scale" class="daedalus-muted"></div>
-    </div>
-  </div>
-
-  <div class="daedalus-results">
-    <section class="c4h-card daedalus-card">
-      <h2>採用したモデル</h2>
-      <p id="model-label" class="daedalus-model">—</p>
-      <dl class="daedalus-facts">
-        <dt>qualityGate</dt>
-        <dd><code id="quality-gate">—</code> <span id="quality-text" class="daedalus-muted"></span></dd>
-        <dt>status</dt>
-        <dd><code id="fit-status">—</code></dd>
-        <dt>rmsMeters</dt>
-        <dd id="rms">—</dd>
-      </dl>
-    </section>
-
-    <section class="c4h-card daedalus-card">
-      <h2>world file の 6 値</h2>
-      <table class="daedalus-table">
-        <tbody id="worldfile-body"></tbody>
-      </table>
-      <p id="similar-shape" class="daedalus-shape"></p>
-    </section>
-
-    <section class="c4h-card daedalus-card">
-      <h2>F 検定（affine にする価値があるか）</h2>
-      <p id="f-text"></p>
-      <div id="f-bars" class="daedalus-bars"></div>
-      <h3>SSE（相似と affine）</h3>
-      <p id="sse-text" class="daedalus-muted"></p>
-      <div id="sse-bars" class="daedalus-bars"></div>
-      <p class="daedalus-muted">棒は対数目盛り。</p>
-    </section>
-
-    <section class="c4h-card daedalus-card">
-      <h2>warning</h2>
-      <ul id="warning-list" class="daedalus-warnings"></ul>
-      <h3>残差（実際の位置 − world file で写した位置・m）</h3>
-      <table class="daedalus-table">
-        <thead>
-          <tr><th>#</th><th>dx</th><th>dy</th><th>長さ</th></tr>
-        </thead>
-        <tbody id="residual-body"></tbody>
-      </table>
-    </section>
-  </div>
 
   <footer class="c4h-portal-footer" id="version"></footer>
 
