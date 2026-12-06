@@ -3,6 +3,12 @@
 このプロジェクトの主な変更を記録します。版数は [Semantic Versioning](https://semver.org/) に従います。
 Notable changes to this project are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-12-07
+
+1.0.0-rc.2 と同じ内容の正式版です（版番号のみ変更）。変更点は 1.0.0-rc.2 までの各項を参照してください。
+
+The stable release with the same content as 1.0.0-rc.2 (version number only). See the entries up to 1.0.0-rc.2 for the changes.
+
 ## [1.0.0-rc.2] - 2026-12-02
 
 ### Changed
